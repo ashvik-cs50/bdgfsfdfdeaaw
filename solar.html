@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Peak 3D Solar System - Three.js</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: black;
+            color: white;
+            font-family: 'Arial', sans-serif;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 10px 20px;
+            border-radius: 8px;
+            pointer-events: none;
+            user-select: none;
+            border: 1px solid #444;
+            z-index: 100;
+            font-size: 14px;
+            letter-spacing: 1px;
+            text-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+        #controls-hint {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.5);
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            color: #aaa;
+            pointer-events: none;
+            border: 1px solid #333;
+        }
+        .planet-label {
+            position: absolute;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            border: 1px solid rgba(255,255,255,0.3);
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+            transition: opacity 0.3s;
+            z-index: 200;
+            box-shadow: 0 0 15px rgba(0,0,0,0.8);
+            backdrop-filter: blur(5px);
+        }
+    </style>
+</head>
+<body>
+    <div id="info">✨ PEAK SOLAR SYSTEM ✨</div>
+    <div id="controls-hint">🪐 Drag to rotate • Scroll to zoom</div>
+
+    <!-- Three.js and OrbitControls from CDN -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- SCENE SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x030311); // Deep space blue-black
+        
+        // Add a subtle starfield background using particles
+        const starGeometry = new THREE.BufferGeometry();
+        const starCount = 8000;
+        const starPositions = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount * 3; i += 3) {
+            // Random sphere distribution for depth
+            const r = 1000 + Math.random() * 2000; // Spread far
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos((Math.random() * 2) - 1);
+            
+            starPositions[i] = Math.sin(phi) * Math.cos(theta) * r;
+            starPositions[i+1] = Math.sin(phi) * Math.sin(theta) * r;
+            starPositions[i+2] = Math.cos(phi) * r;
+        }
+        starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        
+        const starMaterial = new THREE.PointsMaterial({
+            color: 0xffffff,
+            size: 1.2,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            sizeAttenuation: true
+        });
+        const stars = new THREE.Points(starGeometry, starMaterial);
+        scene.add(stars);
+
+        // Also add a secondary layer of tiny stars closer for parallax
+        const starGeometry2 = new THREE.BufferGeometry();
+        const starCount2 = 3000;
+        const starPositions2 = new Float32Array(starCount2 * 3);
+        for (let i = 0; i < starCount2 * 3; i += 3) {
+            starPositions2[i] = (Math.random() - 0.5) * 1500;
+            starPositions2[i+1] = (Math.random() - 0.5) * 1500;
+            starPositions2[i+2] = (Math.random() - 0.5) * 1500;
+        }
+        starGeometry2.setAttribute('position', new THREE.BufferAttribute(starPositions2, 3));
+        const starMaterial2 = new THREE.PointsMaterial({
+            color: 0xaaccff,
+            size: 0.8,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            sizeAttenuation: true
+        });
+        const stars2 = new THREE.Points(starGeometry2, starMaterial2);
+        scene.add(stars2);
+
+        // --- CAMERA ---
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 10000);
+        camera.position.set(0, 30, 80);
+        camera.lookAt(0, 0, 0);
+
+        // --- RENDERER ---
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = false; // No shadows for performance and style
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Cap for performance
+        renderer.toneMapping = THREE.ReinhardToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        document.body.appendChild(renderer.domElement);
+
+        // --- CONTROLS ---
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.autoRotate = false;
+        controls.enableZoom = true;
+        controls.zoomSpeed = 1.2;
+        controls.rotateSpeed = 0.8;
+        controls.maxDistance = 300;
+        controls.minDistance = 15;
+        controls.target.set(0, 0, 0);
+
+        // --- LIGHTING ---
+        // Ambient light for base illumination
+        const ambientLight = new THREE.AmbientLight(0x404060);
+        scene.add(ambientLight);
+
+        // Main point light at the sun's position (emulates sunlight)
+        const sunLight = new THREE.PointLight(0xffeedd, 2.5, 0, 0);
+        sunLight.position.set(0, 0, 0);
+        scene.add(sunLight);
+
+        // Additional directional lights to enhance planet details
+        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight1.position.set(1, 1, 1);
+        scene.add(dirLight1);
+        
+        const dirLight2 = new THREE.DirectionalLight(0x99ccff, 0.4);
+        dirLight2.position.set(-1, -0.5, -0.5);
+        scene.add(dirLight2);
+
+        // Fill light from below
+        const fillLight = new THREE.PointLight(0x4466aa, 0.5);
+        fillLight.position.set(0, -20, 0);
+        scene.add(fillLight);
+
+        // --- HELPER FUNCTIONS FOR TEXTURES ---
+        // Generate a procedural planet texture with noise and color gradients
+        function createPlanetTexture(baseColor, accentColor, size = 256, noiseScale = 0.08, hasBands = false, bandColors = []) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+
+            // Base gradient
+            const gradient = ctx.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
+            gradient.addColorStop(0, baseColor);
+            gradient.addColorStop(0.7, accentColor);
+            gradient.addColorStop(1, '#000000');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, size, size);
+
+            // Add noise for texture
+            const imageData = ctx.getImageData(0, 0, size, size);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const x = (i / 4) % size;
+                const y = Math.floor((i / 4) / size);
+                // Simple pseudo-random noise
+                const noise = Math.sin(x * noiseScale) * Math.cos(y * noiseScale) * 0.5 + 0.5;
+                const noise2 = Math.sin(x * noiseScale * 3) * Math.cos(y * noiseScale * 3) * 0.3;
+                const factor = 0.8 + (noise * 0.3) + (noise2 * 0.2);
+                data[i] = Math.min(255, data[i] * factor);
+                data[i+1] = Math.min(255, data[i+1] * factor);
+                data[i+2] = Math.min(255, data[i+2] * factor);
+            }
+            ctx.putImageData(imageData, 0, 0);
+
+            // Add bands for gas giants
+            if (hasBands) {
+                ctx.globalCompositeOperation = 'overlay';
+                for (let b = 0; b < 15; b++) {
+                    const y = (b / 15) * size;
+                    const bandHeight = size / 15 + Math.random() * 10;
+                    ctx.fillStyle = bandColors[b % bandColors.length] || 'rgba(200,180,150,0.3)';
+                    ctx.fillRect(0, y, size, bandHeight);
+                }
+                ctx.globalCompositeOperation = 'source-over';
+            }
+
+            // Add some spots / storms
+            for (let s = 0; s < 5; s++) {
+                const x = Math.random() * size;
+                const y = Math.random() * size;
+                const r = 10 + Math.random() * 25;
+                const spotGrad = ctx.createRadialGradient(x, y, 0, x, y, r);
+                spotGrad.addColorStop(0, 'rgba(255,255,255,0.3)');
+                spotGrad.addColorStop(1, 'rgba(255,255,255,0)');
+                ctx.fillStyle = spotGrad;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // Generate sun texture with bright hot spots
+        function createSunTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            
+            // Core glow
+            const gradient = ctx.createRadialGradient(256, 256, 0, 256, 256, 256);
+            gradient.addColorStop(0, '#ffffff');
+            gradient.addColorStop(0.3, '#ffffaa');
+            gradient.addColorStop(0.7, '#ffaa00');
+            gradient.addColorStop(1, '#ff4400');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Add turbulent noise
+            const imageData = ctx.getImageData(0, 0, 512, 512);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const x = (i / 4) % 512;
+                const y = Math.floor((i / 4) / 512);
+                const noise = (Math.sin(x * 0.1) * Math.cos(y * 0.1) * 0.5 + 0.5) * 0.6 + 0.4;
+                const noise2 = (Math.sin(x * 0.05 + y * 0.05) * 0.3 + 0.7);
+                const factor = noise * noise2;
+                data[i] = Math.min(255, data[i] * factor * 1.2);
+                data[i+1] = Math.min(255, data[i+1] * factor);
+                data[i+2] = Math.min(255, data[i+2] * factor * 0.8);
+            }
+            ctx.putImageData(imageData, 0, 0);
+
+            // Add bright spots
+            for (let s = 0; s < 20; s++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const r = 5 + Math.random() * 20;
+                const spotGrad = ctx.createRadialGradient(x, y, 0, x, y, r);
+                spotGrad.addColorStop(0, 'rgba(255,255,255,0.9)');
+                spotGrad.addColorStop(1, 'rgba(255,200,0,0)');
+                ctx.fillStyle = spotGrad;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // --- CREATE SUN ---
+        const sunGeometry = new THREE.SphereGeometry(5, 64, 64);
+        const sunMaterial = new THREE.MeshStandardMaterial({
+            map: createSunTexture(),
+            emissive: new THREE.Color(0xffaa00),
+            emissiveIntensity: 1.5,
+            roughness: 0.4,
+            metalness: 0.1
+        });
+        const sun = new THREE.Mesh(sunGeometry, sunMaterial);
+        scene.add(sun);
+
+        // Add a glowing aura around the sun using a point light and a sprite
+        const sunGlowLight = new THREE.PointLight(0xffaa44, 1.5, 100);
+        sun.add(sunGlowLight);
+
+        // Create a glow sprite for the sun
+        const spriteCanvas = document.createElement('canvas');
+        spriteCanvas.width = 128;
+        spriteCanvas.height = 128;
+        const spriteCtx = spriteCanvas.getContext('2d');
+        const spriteGrad = spriteCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+        spriteGrad.addColorStop(0, 'rgba(255,200,100,1)');
+        spriteGrad.addColorStop(0.4, 'rgba(255,150,50,0.7)');
+        spriteGrad.addColorStop(0.7, 'rgba(255,80,0,0.2)');
+        spriteGrad.addColorStop(1, 'rgba(255,0,0,0)');
+        spriteCtx.fillStyle = spriteGrad;
+        spriteCtx.fillRect(0, 0, 128, 128);
+        const sunGlowTexture = new THREE.CanvasTexture(spriteCanvas);
+        const sunGlowMaterial = new THREE.SpriteMaterial({ map: sunGlowTexture, blending: THREE.AdditiveBlending, depthWrite: false });
+        const sunGlowSprite = new THREE.Sprite(sunGlowMaterial);
+        sunGlowSprite.scale.set(18, 18, 1);
+        sun.add(sunGlowSprite);
+
+        // --- PLANET DATA ---
+        // Size, distance, color, speed, has rings, etc.
+        const planetsInfo = [
+            { name: 'Mercury', size: 0.8, distance: 10, color: '#aaaaaa', accent: '#888888', speed: 0.02, hasBands: false, noiseScale: 0.15 },
+            { name: 'Venus', size: 0.95, distance: 15, color: '#e6b800', accent: '#cc9900', speed: 0.015, hasBands: false, noiseScale: 0.12 },
+            { name: 'Earth', size: 1.0, distance: 20, color: '#2277ff', accent: '#44aaff', speed: 0.01, hasBands: false, noiseScale: 0.1 },
+            { name: 'Mars', size: 0.85, distance: 25, color: '#cc4400', accent: '#aa3300', speed: 0.008, hasBands: false, noiseScale: 0.12 },
+            { name: 'Jupiter', size: 2.2, distance: 35, color: '#ccaa88', accent: '#aa8866', speed: 0.005, hasBands: true, bandColors: ['#aa8866', '#ccaa88', '#ddbb99', '#886644'], noiseScale: 0.05 },
+            { name: 'Saturn', size: 1.9, distance: 45, color: '#eebb88', accent: '#ccaa66', speed: 0.004, hasBands: true, bandColors: ['#ccaa66', '#eebb88', '#ddcc99', '#aa8844'], noiseScale: 0.06, hasRings: true },
+            { name: 'Uranus', size: 1.5, distance: 55, color: '#88ccff', accent: '#66aadd', speed: 0.003, hasBands: false, noiseScale: 0.08 },
+            { name: 'Neptune', size: 1.5, distance: 65, color: '#3366cc', accent: '#2244aa', speed: 0.002, hasBands: false, noiseScale: 0.08 }
+        ];
+
+        // Store planets and their data for animation
+        const planets = [];
+
+        // --- CREATE PLANETS AND ORBITS ---
+        planetsInfo.forEach((info, index) => {
+            // Create texture
+            const texture = createPlanetTexture(info.color, info.accent, 512, info.noiseScale, info.hasBands, info.bandColors);
+            
+            // Material
+            const material = new THREE.MeshStandardMaterial({
+                map: texture,
+                roughness: 0.6,
+                metalness: 0.1,
+                emissive: new THREE.Color(info.color).multiplyScalar(0.1)
+            });
+
+            // Geometry
+            const geometry = new THREE.SphereGeometry(info.size, 48, 48);
+            const planet = new THREE.Mesh(geometry, material);
+            
+            // Store orbital distance and speed
+            planet.userData = {
+                distance: info.distance,
+                speed: info.speed,
+                angle: Math.random() * Math.PI * 2, // Random start position
+                name: info.name,
+                color: info.color
+            };
+
+            // Initial position
+            planet.position.x = Math.cos(planet.userData.angle) * info.distance;
+            planet.position.z = Math.sin(planet.userData.angle) * info.distance;
+
+            scene.add(planet);
+            planets.push(planet);
+
+            // Add rings for Saturn
+            if (info.hasRings) {
+                const ringGeometry = new THREE.TorusGeometry(info.size * 1.8, 0.3, 32, 100);
+                const ringMaterial = new THREE.MeshStandardMaterial({
+                    color: 0xccbb99,
+                    emissive: 0x332211,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.7,
+                    roughness: 0.8
+                });
+                const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+                ring.rotation.x = Math.PI / 2;
+                ring.rotation.z = 0.3; // Slight tilt
+                planet.add(ring);
+
+                // Add a second thinner ring
+                const ring2Geometry = new THREE.TorusGeometry(info.size * 2.0, 0.15, 32, 100);
+                const ring2Material = new THREE.MeshStandardMaterial({
+                    color: 0xaa9977,
+                    emissive: 0x221100,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.5,
+                    roughness: 0.9
+                });
+                const ring2 = new THREE.Mesh(ring2Geometry, ring2Material);
+                ring2.rotation.x = Math.PI / 2;
+                ring2.rotation.z = 0.3;
+                planet.add(ring2);
+            }
+
+            // Create orbit line (circle)
+            const orbitPoints = [];
+            const radius = info.distance;
+            const segments = 128;
+            for (let i = 0; i <= segments; i++) {
+                const theta = (i / segments) * Math.PI * 2;
+                const x = Math.cos(theta) * radius;
+                const z = Math.sin(theta) * radius;
+                orbitPoints.push(new THREE.Vector3(x, 0, z));
+            }
+            const orbitGeometry = new THREE.BufferGeometry().setFromPoints(orbitPoints);
+            const orbitMaterial = new THREE.LineBasicMaterial({ color: 0x446688, opacity: 0.25, transparent: true });
+            const orbitLine = new THREE.LineLoop(orbitGeometry, orbitMaterial);
+            scene.add(orbitLine);
+        });
+
+        // --- ADD ASTEROID BELT (between Mars and Jupiter) ---
+        const asteroidCount = 2000;
+        const asteroidGeometry = new THREE.BufferGeometry();
+        const asteroidPositions = new Float32Array(asteroidCount * 3);
+        const asteroidColors = new Float32Array(asteroidCount * 3);
+        for (let i = 0; i < asteroidCount * 3; i += 3) {
+            // Random angle
+            const angle = Math.random() * Math.PI * 2;
+            // Distance between 28 and 32
+            const r = 28 + Math.random() * 4;
+            // Slight vertical spread
+            const y = (Math.random() - 0.5) * 1.5;
+            
+            asteroidPositions[i] = Math.cos(angle) * r;
+            asteroidPositions[i+1] = y;
+            asteroidPositions[i+2] = Math.sin(angle) * r;
+            
+            // Color variation (grey to brown)
+            const grey = 0.5 + Math.random() * 0.5;
+            asteroidColors[i] = grey;
+            asteroidColors[i+1] = grey * 0.8;
+            asteroidColors[i+2] = grey * 0.6;
+        }
+        asteroidGeometry.setAttribute('position', new THREE.BufferAttribute(asteroidPositions, 3));
+        asteroidGeometry.setAttribute('color', new THREE.BufferAttribute(asteroidColors, 3));
+        
+        const asteroidMaterial = new THREE.PointsMaterial({
+            size: 0.15,
+            vertexColors: true,
+            transparent: true,
+            sizeAttenuation: true
+        });
+        const asteroidBelt = new THREE.Points(asteroidGeometry, asteroidMaterial);
+        scene.add(asteroidBelt);
+
+        // --- ADD LABELS (HTML overlays) ---
+        const labels = [];
+        planets.forEach(planet => {
+            const labelDiv = document.createElement('div');
+            labelDiv.className = 'planet-label';
+            labelDiv.textContent = planet.userData.name;
+            labelDiv.style.color = planet.userData.color;
+            document.body.appendChild(labelDiv);
+            labels.push({ element: labelDiv, planet: planet });
+        });
+
+        // --- ANIMATION LOOP ---
+        let clock = new THREE.Clock();
+
+        function animate() {
+            const delta = clock.getDelta();
+            const elapsedTime = performance.now() * 0.001; // seconds
+
+            // Update planet positions
+            planets.forEach(planet => {
+                // Update angle based on speed
+                planet.userData.angle += planet.userData.speed * delta * 5; // Scale speed for reasonable visual motion
+                if (planet.userData.angle > Math.PI * 2) planet.userData.angle -= Math.PI * 2;
+                
+                const dist = planet.userData.distance;
+                planet.position.x = Math.cos(planet.userData.angle) * dist;
+                planet.position.z = Math.sin(planet.userData.angle) * dist;
+                
+                // Rotate planet on its axis
+                planet.rotation.y += 0.01;
+            });
+
+            // Rotate the asteroid belt slowly
+            asteroidBelt.rotation.y += 0.0005;
+
+            // Rotate stars very slowly for subtle motion
+            stars.rotation.y += 0.0001;
+            stars2.rotation.x += 0.00005;
+
+            // Update sun rotation and pulsating glow
+            sun.rotation.y += 0.002;
+            sunGlowSprite.scale.setScalar(18 + Math.sin(elapsedTime * 3) * 1.5);
+
+            // Update controls
+            controls.update();
+
+            // Update HTML labels positions
+            labels.forEach(label => {
+                const vector = new THREE.Vector3();
+                label.planet.getWorldPosition(vector);
+                vector.project(camera);
+                
+                const x = (vector.x * 0.5 + 0.5) * window.innerWidth;
+                const y = (-vector.y * 0.5 + 0.5) * window.innerHeight;
+                
+                // Check if label is behind camera
+                if (vector.z > 1) {
+                    label.element.style.display = 'none';
+                } else {
+                    label.element.style.display = 'block';
+                    label.element.style.left = `${x}px`;
+                    label.element.style.top = `${y}px`;
+                    
+                    // Scale label based on distance? Not necessary, but could.
+                    // Fade out if too far?
+                    const dist = camera.position.distanceTo(label.planet.position);
+                    const opacity = Math.min(1, Math.max(0.3, 1 - (dist - 20) / 100));
+                    label.element.style.opacity = opacity;
+                }
+            });
+
+            // Render
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+        // --- WINDOW RESIZE HANDLER ---
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- INITIAL LOG ---
+        console.log('✨ Peak Solar System loaded! ✨');
+    </script>
+</body>
+</html>
