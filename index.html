@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Peak 3D Solar System - Interactive Detail View</title>
+    <title>Peak 3D Solar System - Cinematic Experience</title>
     <style>
         body {
             margin: 0;
@@ -52,7 +52,7 @@
             pointer-events: none;
             transform: translate(-50%, -50%);
             white-space: nowrap;
-            transition: opacity 0.3s, transform 0.2s;
+            transition: opacity 0.3s, transform 0.2s, background 0.3s;
             z-index: 200;
             box-shadow: 0 0 20px rgba(0,0,0,0.9);
             backdrop-filter: blur(4px);
@@ -63,15 +63,15 @@
             position: absolute;
             top: 20px;
             right: 20px;
-            width: 300px;
-            background: rgba(10, 15, 25, 0.92);
+            width: 320px;
+            background: rgba(10, 15, 25, 0.94);
             border: 1px solid #4488cc;
             border-radius: 16px;
             padding: 20px;
             color: #e0f0ff;
             font-size: 14px;
             backdrop-filter: blur(10px);
-            box-shadow: 0 0 40px rgba(0, 100, 255, 0.3);
+            box-shadow: 0 0 50px rgba(0, 100, 255, 0.4);
             z-index: 300;
             transition: opacity 0.3s, transform 0.3s;
             pointer-events: none;
@@ -91,6 +91,7 @@
             letter-spacing: 3px;
             border-bottom: 1px solid #336699;
             padding-bottom: 10px;
+            text-shadow: 0 0 20px rgba(100, 180, 255, 0.8);
         }
         #detail-panel p {
             line-height: 1.6;
@@ -122,19 +123,57 @@
         .close-btn:hover {
             opacity: 1;
         }
-        .detail-glow {
-            text-shadow: 0 0 20px rgba(100, 180, 255, 0.8);
+        #sound-toggle {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0,0,0,0.6);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 13px;
+            color: #aaccff;
+            border: 1px solid #336699;
+            cursor: pointer;
+            backdrop-filter: blur(5px);
+            z-index: 250;
+            transition: all 0.2s;
+            font-family: inherit;
+        }
+        #sound-toggle:hover {
+            background: rgba(50, 100, 150, 0.8);
+            border-color: #88ccff;
+        }
+        #sound-toggle.muted {
+            color: #666;
+            border-color: #444;
+        }
+        .screen-flash {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(100, 180, 255, 0.15);
+            pointer-events: none;
+            z-index: 50;
+            opacity: 0;
+            transition: opacity 0.1s;
+        }
+        .screen-flash.active {
+            opacity: 1;
         }
     </style>
 </head>
 <body>
     <div id="info">✨ PEAK SOLAR SYSTEM ✨</div>
-    <div id="controls-hint">🪐 Drag to rotate • Scroll to zoom • Click planets for details</div>
+    <div id="controls-hint">🪐 Drag to rotate • Scroll to zoom • Click planets for cinematic view</div>
+    <div class="screen-flash" id="screen-flash"></div>
+    <button id="sound-toggle">🔊 Sound On</button>
 
     <!-- Detail Panel for clicked planet -->
     <div id="detail-panel">
         <button class="close-btn" id="close-detail">✕</button>
-        <h2 id="detail-name" class="detail-glow">Planet</h2>
+        <h2 id="detail-name">Planet</h2>
         <p id="detail-desc">Description will appear here.</p>
         <div class="stats">
             <span id="detail-distance">Distance: --</span>
@@ -156,16 +195,159 @@
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-        // --- SCENE SETUP ---
+        // ==========================================
+        // AUDIO SYSTEM (Web Audio API for SFX)
+        // ==========================================
+        let audioCtx = null;
+        let soundEnabled = true;
+        let ambientOsc = null;
+        let ambientGain = null;
+
+        function initAudio() {
+            if (audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            startAmbient();
+        }
+
+        function startAmbient() {
+            if (!audioCtx || !soundEnabled) return;
+            try {
+                // Low-frequency space drone
+                ambientOsc = audioCtx.createOscillator();
+                ambientGain = audioCtx.createGain();
+                ambientOsc.type = 'sine';
+                ambientOsc.frequency.value = 55; // Low A
+                ambientGain.gain.value = 0.03;
+                ambientOsc.connect(ambientGain);
+                ambientGain.connect(audioCtx.destination);
+                ambientOsc.start();
+
+                // Second harmonic
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.value = 82.5; // Fifth
+                gain2.gain.value = 0.015;
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.start();
+                ambientOsc._osc2 = osc2;
+            } catch (e) { console.warn('Audio init failed', e); }
+        }
+
+        function playClickSound() {
+            if (!audioCtx || !soundEnabled) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(440, audioCtx.currentTime + 0.08);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            } catch (e) {}
+        }
+
+        function playWhooshSound() {
+            if (!audioCtx || !soundEnabled) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(200, audioCtx.currentTime);
+                filter.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.3);
+                filter.frequency.exponentialRampToValueAtTime(200, audioCtx.currentTime + 0.7);
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(80, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(160, audioCtx.currentTime + 0.3);
+                osc.frequency.exponentialRampToValueAtTime(60, audioCtx.currentTime + 0.7);
+                gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.7);
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.7);
+            } catch (e) {}
+        }
+
+        function playSelectSound() {
+            if (!audioCtx || !soundEnabled) return;
+            try {
+                // Bright chime
+                [1046.5, 1318.5, 1568].forEach((freq, i) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = freq;
+                    gain.gain.setValueAtTime(0.001, audioCtx.currentTime + i * 0.06);
+                    gain.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + i * 0.06 + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + i * 0.06 + 0.4);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + i * 0.06);
+                    osc.stop(audioCtx.currentTime + i * 0.06 + 0.4);
+                });
+            } catch (e) {}
+        }
+
+        function playCloseSound() {
+            if (!audioCtx || !soundEnabled) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(200, audioCtx.currentTime + 0.2);
+                gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.25);
+            } catch (e) {}
+        }
+
+        // Toggle sound
+        const soundToggle = document.getElementById('sound-toggle');
+        soundToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!audioCtx) initAudio();
+            soundEnabled = !soundEnabled;
+            if (soundEnabled) {
+                soundToggle.textContent = '🔊 Sound On';
+                soundToggle.classList.remove('muted');
+                if (ambientGain) ambientGain.gain.setTargetAtTime(0.03, audioCtx.currentTime, 0.1);
+                playClickSound();
+            } else {
+                soundToggle.textContent = '🔇 Sound Off';
+                soundToggle.classList.add('muted');
+                if (ambientGain) ambientGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+            }
+        });
+
+        // Initialize audio on first user interaction
+        document.addEventListener('pointerdown', () => {
+            if (!audioCtx) initAudio();
+        }, { once: true });
+
+        // ==========================================
+        // SCENE SETUP
+        // ==========================================
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x030311); // Deep space
-        
+        scene.background = new THREE.Color(0x030311);
+        scene.fog = new THREE.FogExp2(0x030311, 0.00025);
+
         // --- STARFIELD LAYERS ---
         function createStarfield(count, size, color, range) {
             const geometry = new THREE.BufferGeometry();
             const positions = new Float32Array(count * 3);
             for (let i = 0; i < count * 3; i += 3) {
-                // Spherical distribution
                 const r = range * (0.5 + Math.random() * 0.5);
                 const theta = Math.random() * Math.PI * 2;
                 const phi = Math.acos((Math.random() * 2) - 1);
@@ -191,7 +373,6 @@
         scene.add(starsMid);
         scene.add(starsNear);
 
-        // Extra tiny star dust for depth
         const dustGeometry = new THREE.BufferGeometry();
         const dustCount = 15000;
         const dustPositions = new Float32Array(dustCount * 3);
@@ -211,20 +392,26 @@
         const starDust = new THREE.Points(dustGeometry, dustMaterial);
         scene.add(starDust);
 
-        // --- CAMERA ---
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 15000);
+        // ==========================================
+        // CAMERA & RENDERER
+        // ==========================================
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 15000);
         camera.position.set(0, 35, 90);
         camera.lookAt(0, 0, 0);
 
-        // --- RENDERER ---
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        renderer.toneMapping = THREE.ReinhardToneMapping;
-        renderer.toneMappingExposure = 1.2;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         document.body.appendChild(renderer.domElement);
 
-        // --- CONTROLS ---
+        // ==========================================
+        // CONTROLS
+        // ==========================================
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.05;
@@ -235,28 +422,47 @@
         controls.maxDistance = 350;
         controls.minDistance = 8;
         controls.target.set(0, 0, 0);
+        controls.enablePan = true;
+        controls.panSpeed = 0.5;
 
-        // --- LIGHTING ---
-        const ambientLight = new THREE.AmbientLight(0x404060);
+        // ==========================================
+        // REALISTIC LIGHTING
+        // ==========================================
+        // Very subtle ambient for base visibility
+        const ambientLight = new THREE.AmbientLight(0x1a1a2e, 0.6);
         scene.add(ambientLight);
 
-        const sunLight = new THREE.PointLight(0xffeedd, 2.5, 0, 0);
+        // Sun's main point light (emulates actual sunlight)
+        const sunLight = new THREE.PointLight(0xfff5e6, 3.5, 0, 0);
         sunLight.position.set(0, 0, 0);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 0.1;
+        sunLight.shadow.camera.far = 200;
+        sunLight.shadow.bias = -0.0001;
         scene.add(sunLight);
 
-        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.9);
-        dirLight1.position.set(1, 1, 1);
-        scene.add(dirLight1);
-        
-        const dirLight2 = new THREE.DirectionalLight(0x99ccff, 0.5);
-        dirLight2.position.set(-1, -0.5, -0.5);
-        scene.add(dirLight2);
+        // Warm rim light from sun direction (enhances planet edges)
+        const rimLight = new THREE.DirectionalLight(0xffaa66, 0.8);
+        rimLight.position.set(10, 5, 10);
+        scene.add(rimLight);
 
-        const fillLight = new THREE.PointLight(0x4466aa, 0.6);
-        fillLight.position.set(0, -30, 0);
-        scene.add(fillLight);
+        // Cool cosmic fill from opposite side (very subtle)
+        const cosmicFill = new THREE.DirectionalLight(0x4466aa, 0.3);
+        cosmicFill.position.set(-20, -10, -20);
+        scene.add(cosmicFill);
 
-        // --- TEXTURE GENERATORS ---
+        // Subtle blue backlight for depth
+        const backLight = new THREE.PointLight(0x2255aa, 0.4, 150);
+        backLight.position.set(-30, 15, -30);
+        scene.add(backLight);
+
+        // Planet-specific lights will be added below
+
+        // ==========================================
+        // TEXTURE GENERATORS
+        // ==========================================
         function createPlanetTexture(baseColor, accentColor, size = 512, noiseScale = 0.08, hasBands = false, bandColors = []) {
             const canvas = document.createElement('canvas');
             canvas.width = size;
@@ -277,7 +483,7 @@
                 const y = Math.floor((i / 4) / size);
                 const noise = Math.sin(x * noiseScale) * Math.cos(y * noiseScale) * 0.5 + 0.5;
                 const noise2 = Math.sin(x * noiseScale * 3) * Math.cos(y * noiseScale * 3) * 0.3;
-                const factor = 0.8 + (noise * 0.35) + (noise2 * 0.2);
+                const factor = 0.75 + (noise * 0.4) + (noise2 * 0.2);
                 data[i] = Math.min(255, data[i] * factor);
                 data[i+1] = Math.min(255, data[i+1] * factor);
                 data[i+2] = Math.min(255, data[i+2] * factor);
@@ -319,8 +525,9 @@
             
             const gradient = ctx.createRadialGradient(512, 512, 0, 512, 512, 512);
             gradient.addColorStop(0, '#ffffff');
-            gradient.addColorStop(0.3, '#ffffaa');
-            gradient.addColorStop(0.7, '#ffaa00');
+            gradient.addColorStop(0.25, '#ffffcc');
+            gradient.addColorStop(0.6, '#ffcc00');
+            gradient.addColorStop(0.85, '#ff8800');
             gradient.addColorStop(1, '#ff4400');
             ctx.fillStyle = gradient;
             ctx.fillRect(0, 0, 1024, 1024);
@@ -355,20 +562,20 @@
             return new THREE.CanvasTexture(canvas);
         }
 
-        // --- CREATE SUN ---
+        // ==========================================
+        // CREATE SUN
+        // ==========================================
         const sunGeometry = new THREE.SphereGeometry(5, 128, 128);
         const sunMaterial = new THREE.MeshStandardMaterial({
             map: createSunTexture(),
             emissive: new THREE.Color(0xffaa00),
-            emissiveIntensity: 1.8,
+            emissiveIntensity: 2.0,
             roughness: 0.3,
             metalness: 0.1
         });
         const sun = new THREE.Mesh(sunGeometry, sunMaterial);
+        sun.castShadow = false;
         scene.add(sun);
-
-        const sunGlowLight = new THREE.PointLight(0xffaa44, 2.0, 200);
-        sun.add(sunGlowLight);
 
         // Sun glow sprite
         const spriteCanvas = document.createElement('canvas');
@@ -376,58 +583,60 @@
         spriteCanvas.height = 256;
         const spriteCtx = spriteCanvas.getContext('2d');
         const spriteGrad = spriteCtx.createRadialGradient(128, 128, 0, 128, 128, 128);
-        spriteGrad.addColorStop(0, 'rgba(255,220,150,1)');
-        spriteGrad.addColorStop(0.3, 'rgba(255,180,80,0.8)');
-        spriteGrad.addColorStop(0.6, 'rgba(255,100,20,0.3)');
+        spriteGrad.addColorStop(0, 'rgba(255,240,200,1)');
+        spriteGrad.addColorStop(0.2, 'rgba(255,200,100,0.9)');
+        spriteGrad.addColorStop(0.5, 'rgba(255,120,30,0.4)');
         spriteGrad.addColorStop(1, 'rgba(255,0,0,0)');
         spriteCtx.fillStyle = spriteGrad;
         spriteCtx.fillRect(0, 0, 256, 256);
         const sunGlowTexture = new THREE.CanvasTexture(spriteCanvas);
         const sunGlowMaterial = new THREE.SpriteMaterial({ map: sunGlowTexture, blending: THREE.AdditiveBlending, depthWrite: false });
         const sunGlowSprite = new THREE.Sprite(sunGlowMaterial);
-        sunGlowSprite.scale.set(24, 24, 1);
+        sunGlowSprite.scale.set(28, 28, 1);
         sun.add(sunGlowSprite);
 
-        // --- PLANET DATA WITH DESCRIPTIONS ---
+        // ==========================================
+        // PLANET DATA
+        // ==========================================
         const planetsInfo = [
             { 
-                name: 'Mercury', size: 0.8, distance: 10, color: '#aaaaaa', accent: '#888888', speed: 0.02, hasBands: false, noiseScale: 0.15,
-                desc: 'The smallest planet in the Solar System and the closest to the Sun. Its surface is heavily cratered, resembling our Moon. Mercury has no atmosphere and experiences extreme temperature swings.',
+                name: 'Mercury', size: 0.8, distance: 10, color: '#b0b0b0', accent: '#888888', speed: 0.02, hasBands: false, noiseScale: 0.15,
+                desc: 'The smallest planet and closest to the Sun. Its cratered surface resembles our Moon. Mercury has no atmosphere and experiences extreme temperature swings — from 430°C in daylight to -180°C at night.',
                 stats: { distance: '0.39 AU', size: '0.38x Earth' }
             },
             { 
-                name: 'Venus', size: 0.95, distance: 15, color: '#e6b800', accent: '#cc9900', speed: 0.015, hasBands: false, noiseScale: 0.12,
-                desc: 'Often called Earth\'s twin, Venus is similar in size but has a toxic atmosphere and extreme greenhouse effect. It\'s the hottest planet, with surface temperatures hot enough to melt lead.',
+                name: 'Venus', size: 0.95, distance: 15, color: '#e6c34d', accent: '#cc9900', speed: 0.015, hasBands: false, noiseScale: 0.12,
+                desc: 'Earth\'s toxic twin. Venus has a runaway greenhouse effect with surface temperatures hot enough to melt lead (465°C). Its thick CO₂ atmosphere creates crushing pressure 90 times that of Earth.',
                 stats: { distance: '0.72 AU', size: '0.95x Earth' }
             },
             { 
-                name: 'Earth', size: 1.0, distance: 20, color: '#2277ff', accent: '#44aaff', speed: 0.01, hasBands: false, noiseScale: 0.1,
-                desc: 'Our home planet, the only known world with life. Earth has liquid water covering 71% of its surface, a protective atmosphere, and a magnetic field that shields it from solar radiation.',
+                name: 'Earth', size: 1.0, distance: 20, color: '#2a7fff', accent: '#44aaff', speed: 0.01, hasBands: false, noiseScale: 0.1,
+                desc: 'Our home — the only known world with life. Liquid water covers 71% of its surface. A protective atmosphere and magnetic field shield it from solar radiation and cosmic rays.',
                 stats: { distance: '1.00 AU', size: '1.00x Earth' }
             },
             { 
                 name: 'Mars', size: 0.85, distance: 25, color: '#cc4400', accent: '#aa3300', speed: 0.008, hasBands: false, noiseScale: 0.12,
-                desc: 'The Red Planet, named for its iron oxide-rich soil. Mars has the largest volcano in the Solar System (Olympus Mons) and evidence suggests it once had flowing water and a thicker atmosphere.',
+                desc: 'The Red Planet, colored by iron oxide dust. Mars hosts Olympus Mons, the largest volcano in the Solar System, and Valles Marineris, a canyon system over 4,000 km long. Evidence suggests ancient rivers once flowed here.',
                 stats: { distance: '1.52 AU', size: '0.53x Earth' }
             },
             { 
                 name: 'Jupiter', size: 2.4, distance: 36, color: '#ccaa88', accent: '#aa8866', speed: 0.005, hasBands: true, bandColors: ['#aa8866', '#ccaa88', '#ddbb99', '#886644', '#bb9977'], noiseScale: 0.05,
-                desc: 'The largest planet, a gas giant with a mass more than 300 times that of Earth. Jupiter\'s Great Red Spot is a persistent storm larger than our entire planet. It has over 80 confirmed moons.',
+                desc: 'The king of planets — a gas giant with 318 times Earth\'s mass. Its Great Red Spot is a storm larger than our entire planet that has raged for centuries. Jupiter has over 95 confirmed moons.',
                 stats: { distance: '5.20 AU', size: '11.2x Earth' }
             },
             { 
                 name: 'Saturn', size: 2.0, distance: 46, color: '#eebb88', accent: '#ccaa66', speed: 0.004, hasBands: true, bandColors: ['#ccaa66', '#eebb88', '#ddcc99', '#aa8844', '#bbaa77'], noiseScale: 0.06, hasRings: true,
-                desc: 'Famous for its stunning ring system made of ice and rock particles. Saturn is the least dense planet in the Solar System — it would float in water if there were an ocean big enough!',
+                desc: 'The jewel of the Solar System. Its spectacular ring system is made of billions of ice and rock particles, some as small as dust, others as large as houses. Saturn is the least dense planet — it would float in water.',
                 stats: { distance: '9.58 AU', size: '9.45x Earth' }
             },
             { 
                 name: 'Uranus', size: 1.6, distance: 56, color: '#88ccff', accent: '#66aadd', speed: 0.003, hasBands: false, noiseScale: 0.08,
-                desc: 'An ice giant that rotates on its side, likely due to a massive collision in its past. Uranus has faint rings and a methane-rich atmosphere that gives it a pale blue-green color.',
+                desc: 'The tilted ice giant. Uranus rotates on its side at a 98° angle, likely from a massive ancient collision. Its methane-rich atmosphere gives it a pale cyan color, and it has faint dark rings.',
                 stats: { distance: '19.2 AU', size: '4.0x Earth' }
             },
             { 
                 name: 'Neptune', size: 1.6, distance: 66, color: '#3366cc', accent: '#2244aa', speed: 0.002, hasBands: false, noiseScale: 0.08,
-                desc: 'The most distant planet, a dark, cold ice giant with supersonic winds — the fastest in the Solar System. Neptune was the first planet discovered by mathematical prediction rather than observation.',
+                desc: 'The windiest world. Neptune has supersonic storms reaching 2,100 km/h — the fastest in the Solar System. It was the first planet discovered by mathematical prediction rather than observation.',
                 stats: { distance: '30.1 AU', size: '3.9x Earth' }
             }
         ];
@@ -435,19 +644,23 @@
         const planets = [];
         const planetMeshes = [];
 
-        // --- CREATE PLANETS ---
-        planetsInfo.forEach((info) => {
+        // ==========================================
+        // CREATE PLANETS
+        // ==========================================
+        planetsInfo.forEach((info, index) => {
             const texture = createPlanetTexture(info.color, info.accent, 512, info.noiseScale, info.hasBands, info.bandColors);
             
             const material = new THREE.MeshStandardMaterial({
                 map: texture,
                 roughness: 0.55,
                 metalness: 0.1,
-                emissive: new THREE.Color(info.color).multiplyScalar(0.08)
+                emissive: new THREE.Color(info.color).multiplyScalar(0.06)
             });
 
             const geometry = new THREE.SphereGeometry(info.size, 64, 64);
             const planet = new THREE.Mesh(geometry, material);
+            planet.castShadow = true;
+            planet.receiveShadow = true;
             
             planet.userData = {
                 distance: info.distance,
@@ -458,7 +671,8 @@
                 desc: info.desc,
                 stats: info.stats,
                 size: info.size,
-                isPlanet: true
+                isPlanet: true,
+                light: null
             };
 
             planet.position.x = Math.cos(planet.userData.angle) * info.distance;
@@ -467,6 +681,12 @@
             scene.add(planet);
             planets.push(planet);
             planetMeshes.push(planet);
+
+            // Add a subtle point light to each planet for realistic local illumination
+            const planetLight = new THREE.PointLight(new THREE.Color(info.color), 0.15, info.size * 8);
+            planetLight.position.set(0, 0, 0);
+            planet.add(planetLight);
+            planet.userData.light = planetLight;
 
             // Add rings for Saturn
             if (info.hasRings) {
@@ -482,6 +702,8 @@
                 const ring = new THREE.Mesh(ringGeometry, ringMaterial);
                 ring.rotation.x = Math.PI / 2;
                 ring.rotation.z = 0.3;
+                ring.castShadow = false;
+                ring.receiveShadow = false;
                 planet.add(ring);
 
                 const ring2Geometry = new THREE.TorusGeometry(info.size * 2.1, 0.15, 64, 200);
@@ -498,7 +720,6 @@
                 ring2.rotation.z = 0.3;
                 planet.add(ring2);
 
-                // Third outer ring
                 const ring3Geometry = new THREE.TorusGeometry(info.size * 2.4, 0.08, 64, 200);
                 const ring3Material = new THREE.MeshStandardMaterial({
                     color: 0x887755,
@@ -529,8 +750,10 @@
             scene.add(orbitLine);
         });
 
-        // --- ASTEROID BELT ---
-        const asteroidCount = 4000;
+        // ==========================================
+        // ASTEROID BELT
+        // ==========================================
+        const asteroidCount = 5000;
         const asteroidGeometry = new THREE.BufferGeometry();
         const asteroidPositions = new Float32Array(asteroidCount * 3);
         const asteroidColors = new Float32Array(asteroidCount * 3);
@@ -559,15 +782,17 @@
         const asteroidBelt = new THREE.Points(asteroidGeometry, asteroidMaterial);
         scene.add(asteroidBelt);
 
-        // --- KUIPER BELT (beyond Neptune) ---
-        const kuiperCount = 3000;
+        // ==========================================
+        // KUIPER BELT
+        // ==========================================
+        const kuiperCount = 4000;
         const kuiperGeometry = new THREE.BufferGeometry();
         const kuiperPositions = new Float32Array(kuiperCount * 3);
         const kuiperColors = new Float32Array(kuiperCount * 3);
         for (let i = 0; i < kuiperCount * 3; i += 3) {
             const angle = Math.random() * Math.PI * 2;
-            const r = 72 + Math.random() * 15;
-            const y = (Math.random() - 0.5) * 5;
+            const r = 72 + Math.random() * 18;
+            const y = (Math.random() - 0.5) * 6;
             kuiperPositions[i] = Math.cos(angle) * r;
             kuiperPositions[i+1] = y;
             kuiperPositions[i+2] = Math.sin(angle) * r;
@@ -589,101 +814,136 @@
         const kuiperBelt = new THREE.Points(kuiperGeometry, kuiperMaterial);
         scene.add(kuiperBelt);
 
-        // --- COMETS / SMALL BODIES (random orbits) ---
-        const cometCount = 30;
+        // ==========================================
+        // COMETS WITH TRAILS
+        // ==========================================
+        const cometCount = 35;
         const comets = [];
         for (let i = 0; i < cometCount; i++) {
-            const size = 0.15 + Math.random() * 0.25;
+            const size = 0.12 + Math.random() * 0.22;
             const geometry = new THREE.SphereGeometry(size, 8, 8);
             const material = new THREE.MeshStandardMaterial({
                 color: 0xccddff,
                 emissive: 0x4466aa,
-                emissiveIntensity: 0.5
+                emissiveIntensity: 0.6
             });
             const comet = new THREE.Mesh(geometry, material);
             
-            // Random elliptical-ish orbit
-            const a = 30 + Math.random() * 40; // semi-major axis
-            const b = 15 + Math.random() * 30;
+            const a = 30 + Math.random() * 45;
+            const b = 15 + Math.random() * 35;
             const angle = Math.random() * Math.PI * 2;
             const speed = 0.002 + Math.random() * 0.005;
-            const inclination = (Math.random() - 0.5) * 0.8;
+            const inclination = (Math.random() - 0.5) * 0.9;
+            const yBase = (Math.random() - 0.5) * 3;
             
-            comet.userData = {
-                a, b, angle, speed, inclination,
-                type: 'comet'
-            };
+            comet.userData = { a, b, angle, speed, inclination, yBase, type: 'comet' };
             
             comet.position.x = Math.cos(angle) * a;
             comet.position.z = Math.sin(angle) * b;
-            comet.position.y = Math.sin(angle * 2) * inclination * 5;
+            comet.position.y = Math.sin(angle * 2) * inclination * 5 + yBase;
             
             scene.add(comet);
             comets.push(comet);
 
-            // Add a tiny trail
+            // Comet trail
             const trailPoints = [];
-            for (let t = 0; t < 20; t++) {
+            for (let t = 0; t < 24; t++) {
                 trailPoints.push(new THREE.Vector3(0, 0, 0));
             }
             const trailGeometry = new THREE.BufferGeometry().setFromPoints(trailPoints);
-            const trailMaterial = new THREE.LineBasicMaterial({ color: 0x88aaff, opacity: 0.3, transparent: true });
+            const trailMaterial = new THREE.LineBasicMaterial({ color: 0x88aaff, opacity: 0.4, transparent: true });
             const trail = new THREE.Line(trailGeometry, trailMaterial);
             comet.add(trail);
         }
 
-        // --- SPACESHIPS (simple models) ---
+        // ==========================================
+        // SPACESHIPS
+        // ==========================================
         const ships = [];
         function createSpaceship(color = 0x88aaff) {
             const group = new THREE.Group();
             
-            // Main body
-            const bodyGeo = new THREE.ConeGeometry(0.4, 1.5, 8);
-            const bodyMat = new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.3, roughness: 0.4, metalness: 0.7 });
+            const bodyGeo = new THREE.ConeGeometry(0.35, 1.4, 8);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.8 });
             const body = new THREE.Mesh(bodyGeo, bodyMat);
             body.rotation.x = Math.PI / 2;
-            body.position.z = 0.75;
+            body.position.z = 0.7;
             group.add(body);
 
-            // Wings
-            const wingGeo = new THREE.BoxGeometry(1.2, 0.1, 0.5);
-            const wingMat = new THREE.MeshStandardMaterial({ color: 0xccccdd, roughness: 0.5, metalness: 0.8 });
+            const wingGeo = new THREE.BoxGeometry(1.1, 0.08, 0.45);
+            const wingMat = new THREE.MeshStandardMaterial({ color: 0xccccdd, roughness: 0.4, metalness: 0.9 });
             const wing = new THREE.Mesh(wingGeo, wingMat);
-            wing.position.z = 0.3;
+            wing.position.z = 0.25;
             group.add(wing);
 
-            // Engine glow
-            const engineGeo = new THREE.SphereGeometry(0.15, 8, 8);
-            const engineMat = new THREE.MeshStandardMaterial({ color: 0xffaa00, emissive: 0xff6600, emissiveIntensity: 2 });
+            const engineGeo = new THREE.SphereGeometry(0.12, 8, 8);
+            const engineMat = new THREE.MeshStandardMaterial({ color: 0xffaa00, emissive: 0xff6600, emissiveIntensity: 3 });
             const engine = new THREE.Mesh(engineGeo, engineMat);
-            engine.position.z = 1.5;
+            engine.position.z = 1.4;
             group.add(engine);
+
+            // Engine point light for glow
+            const engineLight = new THREE.PointLight(0xff8800, 0.5, 3);
+            engineLight.position.z = 1.5;
+            group.add(engineLight);
 
             return group;
         }
 
-        // Create a few ships orbiting at different distances
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 10; i++) {
             const ship = createSpaceship(0x88aaff + i * 0x111111);
-            const distance = 12 + i * 6 + Math.random() * 5;
+            const distance = 12 + i * 5.5 + Math.random() * 5;
             const angle = Math.random() * Math.PI * 2;
             const speed = 0.003 + Math.random() * 0.004;
-            const yOffset = (Math.random() - 0.5) * 3;
+            const yOffset = (Math.random() - 0.5) * 4;
             
             ship.userData = { distance, angle, speed, yOffset, type: 'ship' };
             ship.position.x = Math.cos(angle) * distance;
             ship.position.z = Math.sin(angle) * distance;
             ship.position.y = yOffset;
             
-            // Orient ship along orbit
             ship.lookAt(0, 0, 0);
-            ship.rotateY(Math.PI); // Face outward
+            ship.rotateY(Math.PI);
             
             scene.add(ship);
             ships.push(ship);
         }
 
-        // --- CLICK DETECTION & DETAIL VIEW ---
+        // ==========================================
+        // CAMERA ANIMATION SYSTEM
+        // ==========================================
+        let isAnimatingCamera = false;
+        let cameraTargetPos = new THREE.Vector3();
+        let cameraLookAtPos = new THREE.Vector3();
+        let cameraAnimProgress = 0;
+        let cameraAnimDuration = 1.5;
+        let cameraStartPos = new THREE.Vector3();
+        let cameraStartLookAt = new THREE.Vector3();
+        let detailPlanet = null;
+        let followPlanet = null;
+        let followOffset = new THREE.Vector3();
+
+        function easeInOutCubic(t) {
+            return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+
+        function startCameraMoveTo(targetPos, lookAtPos, duration = 1.5) {
+            cameraStartPos.copy(camera.position);
+            cameraStartLookAt.copy(controls.target);
+            cameraTargetPos.copy(targetPos);
+            cameraLookAtPos.copy(lookAtPos);
+            cameraAnimProgress = 0;
+            cameraAnimDuration = duration;
+            isAnimatingCamera = true;
+        }
+
+        function resetCamera() {
+            startCameraMoveTo(new THREE.Vector3(0, 35, 90), new THREE.Vector3(0, 0, 0), 1.2);
+        }
+
+        // ==========================================
+        // CLICK DETECTION & DETAIL VIEW
+        // ==========================================
         const raycaster = new THREE.Raycaster();
         const mouse = new THREE.Vector2();
         const detailPanel = document.getElementById('detail-panel');
@@ -692,22 +952,34 @@
         const detailDistance = document.getElementById('detail-distance');
         const detailSize = document.getElementById('detail-size');
         const closeBtn = document.getElementById('close-detail');
+        const screenFlash = document.getElementById('screen-flash');
 
         let currentDetailPlanet = null;
         let originalScale = new THREE.Vector3(1, 1, 1);
 
+        function flashScreen() {
+            screenFlash.classList.add('active');
+            setTimeout(() => screenFlash.classList.remove('active'), 120);
+        }
+
         function showDetail(planet) {
-            // Hide any existing detail
             if (currentDetailPlanet) {
                 currentDetailPlanet.scale.copy(originalScale);
                 currentDetailPlanet = null;
             }
 
+            // Play sounds
+            playSelectSound();
+            playWhooshSound();
+            flashScreen();
+
             currentDetailPlanet = planet;
+            detailPlanet = planet;
+            followPlanet = planet;
             originalScale.copy(planet.scale);
             
-            // Scale up the planet for detail view
-            planet.scale.set(1.5, 1.5, 1.5);
+            // Scale up the planet
+            planet.scale.set(1.8, 1.8, 1.8);
             
             // Update panel
             detailName.textContent = planet.userData.name;
@@ -716,18 +988,37 @@
             detailSize.textContent = `Size: ${planet.userData.stats.size}`;
             detailPanel.classList.add('visible');
             
-            // Change label to highlight
+            // Highlight label
             labels.forEach(label => {
                 if (label.planet === planet) {
-                    label.element.style.background = 'rgba(50, 100, 200, 0.9)';
+                    label.element.style.background = 'rgba(50, 100, 200, 0.95)';
                     label.element.style.borderColor = '#88ccff';
-                    label.element.style.boxShadow = '0 0 30px rgba(100, 180, 255, 0.9)';
+                    label.element.style.boxShadow = '0 0 35px rgba(100, 180, 255, 1)';
+                    label.element.style.transform = 'translate(-50%, -50%) scale(1.15)';
                 } else {
                     label.element.style.background = 'rgba(0,0,0,0.85)';
                     label.element.style.borderColor = 'rgba(255,255,255,0.4)';
                     label.element.style.boxShadow = '0 0 20px rgba(0,0,0,0.9)';
+                    label.element.style.transform = 'translate(-50%, -50%) scale(1)';
                 }
             });
+
+            // Move camera to the side of the planet
+            const planetPos = planet.position.clone();
+            const sideDir = new THREE.Vector3(planetPos.x, 0, planetPos.z).normalize();
+            const cameraOffset = sideDir.multiplyScalar(planet.userData.size * 5 + 6);
+            cameraOffset.y = planet.userData.size * 2.5 + 3;
+            
+            const targetCamPos = planetPos.clone().add(cameraOffset);
+            
+            // Look slightly above planet center
+            const lookAt = planetPos.clone();
+            lookAt.y += planet.userData.size * 0.3;
+            
+            startCameraMoveTo(targetCamPos, lookAt, 1.8);
+            
+            // Store follow offset for smooth tracking
+            followOffset.copy(cameraOffset);
         }
 
         function hideDetail() {
@@ -735,41 +1026,62 @@
                 currentDetailPlanet.scale.copy(originalScale);
                 currentDetailPlanet = null;
             }
+            detailPlanet = null;
+            followPlanet = null;
+            
+            playCloseSound();
+            
             detailPanel.classList.remove('visible');
+            
             labels.forEach(label => {
                 label.element.style.background = 'rgba(0,0,0,0.85)';
                 label.element.style.borderColor = 'rgba(255,255,255,0.4)';
                 label.element.style.boxShadow = '0 0 20px rgba(0,0,0,0.9)';
+                label.element.style.transform = 'translate(-50%, -50%) scale(1)';
             });
+            
+            // Reset camera
+            resetCamera();
         }
 
-        closeBtn.addEventListener('click', hideDetail);
+        closeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            hideDetail();
+        });
 
         // Mouse click detection
         window.addEventListener('click', (event) => {
-            // Ignore if clicking on UI
-            if (event.target.closest('#detail-panel') || event.target.closest('.close-btn')) return;
+            if (event.target.closest('#detail-panel') || event.target.closest('.close-btn') || event.target.closest('#sound-toggle')) return;
             
             mouse.x = (event.clientX / renderer.domElement.clientWidth) * 2 - 1;
             mouse.y = -(event.clientY / renderer.domElement.clientHeight) * 2 + 1;
 
             raycaster.setFromCamera(mouse, camera);
 
-            // Check intersection with planets
             const intersects = raycaster.intersectObjects(planetMeshes);
             
             if (intersects.length > 0) {
                 const hitPlanet = intersects[0].object;
                 if (hitPlanet.userData.isPlanet) {
-                    showDetail(hitPlanet);
+                    if (currentDetailPlanet === hitPlanet) {
+                        // Clicking same planet - just play sound
+                        playClickSound();
+                    } else {
+                        showDetail(hitPlanet);
+                    }
                 }
             } else {
-                // Clicked on empty space - hide detail
-                hideDetail();
+                if (detailPlanet) {
+                    hideDetail();
+                } else {
+                    playClickSound();
+                }
             }
         });
 
-        // --- LABELS ---
+        // ==========================================
+        // LABELS
+        // ==========================================
         const labels = [];
         planets.forEach(planet => {
             const labelDiv = document.createElement('div');
@@ -780,7 +1092,9 @@
             labels.push({ element: labelDiv, planet: planet });
         });
 
-        // --- ANIMATION LOOP ---
+        // ==========================================
+        // ANIMATION LOOP
+        // ==========================================
         let clock = new THREE.Clock();
 
         function animate() {
@@ -811,17 +1125,16 @@
                 
                 comet.position.x = Math.cos(angle) * a;
                 comet.position.z = Math.sin(angle) * b;
-                comet.position.y = Math.sin(angle * 2) * incl * 5;
+                comet.position.y = Math.sin(angle * 2) * incl * 5 + comet.userData.yBase;
                 
-                // Update trail
                 const trail = comet.children[0];
                 if (trail && trail.geometry) {
                     const positions = trail.geometry.attributes.position.array;
-                    for (let i = 0; i < 20; i++) {
-                        const t = i / 20;
-                        positions[i*3] = Math.cos(angle - t * 0.5) * a * 0.9 - comet.position.x;
-                        positions[i*3+1] = Math.sin((angle - t * 0.5) * 2) * incl * 4 - comet.position.y;
-                        positions[i*3+2] = Math.sin(angle - t * 0.5) * b * 0.9 - comet.position.z;
+                    for (let i = 0; i < 24; i++) {
+                        const t = i / 24;
+                        positions[i*3] = Math.cos(angle - t * 0.4) * a * 0.92 - comet.position.x;
+                        positions[i*3+1] = Math.sin((angle - t * 0.4) * 2) * incl * 4 - comet.position.y + comet.userData.yBase;
+                        positions[i*3+2] = Math.sin(angle - t * 0.4) * b * 0.92 - comet.position.z;
                     }
                     trail.geometry.attributes.position.needsUpdate = true;
                 }
@@ -837,7 +1150,6 @@
                 ship.position.z = Math.sin(ship.userData.angle) * dist;
                 ship.position.y = ship.userData.yOffset + Math.sin(elapsedTime * 0.5 + ship.userData.angle) * 0.5;
                 
-                // Orient ship
                 ship.lookAt(0, ship.position.y, 0);
                 ship.rotateY(Math.PI);
             });
@@ -846,7 +1158,7 @@
             asteroidBelt.rotation.y += 0.0006;
             kuiperBelt.rotation.y += 0.0002;
 
-            // Rotate stars for subtle motion
+            // Rotate stars
             starsFar.rotation.y += 0.00005;
             starsMid.rotation.x += 0.00003;
             starsNear.rotation.z += 0.00002;
@@ -854,7 +1166,27 @@
 
             // Sun effects
             sun.rotation.y += 0.002;
-            sunGlowSprite.scale.setScalar(24 + Math.sin(elapsedTime * 3) * 2);
+            sunGlowSprite.scale.setScalar(28 + Math.sin(elapsedTime * 2.5) * 2.5);
+
+            // ==========================================
+            // CAMERA ANIMATION
+            // ==========================================
+            if (isAnimatingCamera) {
+                cameraAnimProgress += delta / cameraAnimDuration;
+                if (cameraAnimProgress >= 1) {
+                    cameraAnimProgress = 1;
+                    isAnimatingCamera = false;
+                }
+                const t = easeInOutCubic(cameraAnimProgress);
+                camera.position.lerpVectors(cameraStartPos, cameraTargetPos, t);
+                controls.target.lerpVectors(cameraStartLookAt, cameraLookAtPos, t);
+            } else if (followPlanet && detailPlanet) {
+                // Smoothly track the planet as it moves
+                const planetPos = followPlanet.position.clone();
+                const desiredCamPos = planetPos.clone().add(followOffset);
+                camera.position.lerp(desiredCamPos, 0.05);
+                controls.target.lerp(planetPos, 0.08);
+            }
 
             controls.update();
 
@@ -875,7 +1207,8 @@
                     label.element.style.top = `${y}px`;
                     
                     const dist = camera.position.distanceTo(label.planet.position);
-                    const opacity = Math.min(1, Math.max(0.3, 1 - (dist - 20) / 120));
+                    let opacity = Math.min(1, Math.max(0.25, 1 - (dist - 20) / 140));
+                    if (detailPlanet === label.planet) opacity = 1;
                     label.element.style.opacity = opacity;
                 }
             });
@@ -886,14 +1219,23 @@
 
         animate();
 
-        // --- RESIZE ---
+        // ==========================================
+        // RESIZE HANDLER
+        // ==========================================
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
-        console.log('✨ Peak Solar System loaded with details! ✨');
+        // Prevent audio context from suspending on some browsers
+        document.addEventListener('click', () => {
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        });
+
+        console.log('✨ Peak Solar System loaded with cinematic camera & sound! ✨');
     </script>
 </body>
 </html>
